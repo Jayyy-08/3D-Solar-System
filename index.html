@@ -1,0 +1,320 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#020308" />
+    <title>Solar System Explorer — 3D Orrery</title>
+    <link
+      rel="icon"
+      type="image/svg+xml"
+      href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='32' r='30' fill='%23020308'/%3E%3Cellipse cx='32' cy='32' rx='26' ry='9' transform='rotate(-22 32 32)' fill='none' stroke='%2356c6ff' stroke-width='3' opacity='.85'/%3E%3Ccircle cx='32' cy='32' r='13' fill='%23ffae38'/%3E%3Ccircle cx='28' cy='28' r='5' fill='%23fff6c9' opacity='.75'/%3E%3C/svg%3E"
+    />
+    <!-- Critical dark styling prevents any white flash before stylesheet finishes loading -->
+    <style>
+      html,
+      body {
+        margin: 0;
+        width: 100%;
+        height: 100%;
+        overflow: hidden;
+        background: #020308;
+        color: #e4f0ff;
+        font-family: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+      }
+    </style>
+    <link rel="stylesheet" href="./src/style.css" />
+    <!-- LOCAL_IMPORTMAP_START -->
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./vendor/three/three.module.min.js",
+          "three/addons/": "./vendor/three/addons/"
+        }
+      }
+    </script>
+    <!-- LOCAL_IMPORTMAP_END -->
+  </head>
+  <body>
+    <canvas id="solar-canvas" aria-label="Interactive 3D Solar System canvas"></canvas>
+
+    <!-- Shown only if opened directly via file:// (browser CORS blocks ES modules on file://) -->
+    <div id="file-protocol-warning" class="protocol-warning" hidden>
+      <div class="warning-card">
+        <h2>Local Server Required</h2>
+        <p>
+          Browsers block WebGL ES modules on <code>file://</code> paths.
+          Double-click <strong>LAUNCH.bat</strong> in this folder (or run
+          <code>python -m http.server 5173</code> / <code>npm run dev</code>)
+          to open the 3D Solar System.
+        </p>
+      </div>
+    </div>
+
+    <!-- Runtime error banner so failures are never silent -->
+    <div id="runtime-error" class="protocol-warning" hidden>
+      <div class="warning-card">
+        <h2>WebGL Init Error</h2>
+        <p id="runtime-error-msg"></p>
+      </div>
+    </div>
+
+    <!-- Minimal sci-fi HUD overlays -->
+    <div id="hud" aria-live="polite">
+      <header class="hud-panel hud-brand">
+        <div class="hud-title-row">
+          <span class="status-dot" id="status-dot" aria-hidden="true"></span>
+          <span class="hud-title">SOLAR SYSTEM</span>
+          <span class="hud-divider">//</span>
+          <span class="hud-tag">EXPLORER</span>
+        </div>
+        <div class="hud-subrow">
+          <span id="status-mode">ORRERY &middot; 2K REAL MAPS</span>
+          <span class="hud-sep">&bull;</span>
+          <span id="status-state">SYS NOMINAL</span>
+        </div>
+      </header>
+
+      <aside class="telemetry-wrap" aria-label="Performance telemetry and director drawer">
+        <button
+          type="button"
+          class="hud-panel hud-telemetry telemetry-btn"
+          id="btn-drawer"
+          aria-expanded="false"
+          title="Toggle Telemetry, Overlays, Tours & Audio Drawer"
+        >
+          <div class="metric metric-primary">
+            <span class="metric-label">FPS</span>
+            <span class="metric-value fps-good" id="stat-fps">--</span>
+          </div>
+          <div class="metric-grid">
+            <div class="metric">
+              <span class="metric-label">FT</span>
+              <span class="metric-value" id="stat-ft">-- ms</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">DPR</span>
+              <span class="metric-value" id="stat-dpr">--</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">DRAW</span>
+              <span class="metric-value" id="stat-draws">--</span>
+            </div>
+            <div class="metric">
+              <span class="metric-label">TRIS</span>
+              <span class="metric-value" id="stat-tris">--</span>
+            </div>
+          </div>
+          <span class="drawer-caret" id="drawer-caret" aria-hidden="true">&#9662;</span>
+        </button>
+
+        <div class="hud-panel hud-drawer" id="hud-drawer" hidden>
+          <div class="drawer-section">
+            <div class="drawer-label">LIVE TELEMETRY</div>
+            <div class="drawer-kv">
+              <span>ACTIVE BODIES</span><span id="stat-bodies">1+8+6</span>
+            </div>
+            <div class="drawer-kv">
+              <span>TARGET</span><span id="stat-target">Overview</span>
+            </div>
+            <div class="drawer-kv">
+              <span>DIST / SPD</span><span id="stat-target-kin">&mdash;</span>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="drawer-label">QUALITY PRESET</div>
+            <div class="drawer-row">
+              <button type="button" class="mini-btn active" id="btn-q-balanced" data-quality="balanced">BALANCED iGPU</button>
+              <button type="button" class="mini-btn" id="btn-q-cinema" data-quality="cinema">CINEMA</button>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="drawer-label">SPATIAL OVERLAYS</div>
+            <div class="drawer-row">
+              <button type="button" class="mini-btn" id="btn-grid">GRID</button>
+              <button type="button" class="mini-btn" id="btn-rulers">AU</button>
+              <button type="button" class="mini-btn" id="btn-inclination">TILT 3&times;</button>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="drawer-label">CAMERA DIRECTOR</div>
+            <div class="drawer-row">
+              <button type="button" class="mini-btn" data-tour="grand">GRAND TOUR</button>
+              <button type="button" class="mini-btn" data-tour="inner">INNER RUN</button>
+              <button type="button" class="mini-btn" data-tour="outer">GAS FLYBY</button>
+            </div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="drawer-label">GRAVITY SANDBOX</div>
+            <label class="drawer-slider">
+              <span>BH MASS</span>
+              <input type="range" id="bh-mass-slider" min="0.2" max="3.0" step="0.1" value="1.0" />
+              <span id="bh-mass-val">1.0&times;</span>
+            </label>
+            <button type="button" class="mini-btn mini-btn-warn" id="btn-supernova">
+              SUPERNOVA / EJECT
+            </button>
+            <div class="drawer-hint">Drag black hole in 3D to throw &middot; Shift+Drag to place</div>
+          </div>
+
+          <div class="drawer-section">
+            <div class="drawer-label">CAPTURE &amp; AUDIO</div>
+            <div class="drawer-row">
+              <button type="button" class="mini-btn" id="btn-photo">PHOTO (H)</button>
+              <button type="button" class="mini-btn" id="btn-snapshot">SAVE PNG (P)</button>
+              <button type="button" class="mini-btn" id="btn-audio">DRONE OFF</button>
+            </div>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Focused body info card (appears when clicking a planet or nav pill) -->
+      <section class="hud-panel hud-info-card" id="info-card" hidden aria-label="Selected celestial body info">
+        <div class="info-header">
+          <div>
+            <div class="info-type" id="info-type">TERRESTRIAL PLANET</div>
+            <h2 class="info-name" id="info-name">Earth</h2>
+          </div>
+          <div class="info-actions">
+            <button type="button" class="info-icon-btn" id="info-collapse" title="Collapse / expand card" aria-expanded="true">
+              &minus;
+            </button>
+            <button type="button" class="info-icon-btn" id="info-close" title="Return to overview (Esc)">
+              &times;
+            </button>
+          </div>
+        </div>
+        <div class="info-body" id="info-body">
+          <p class="info-desc" id="info-desc"></p>
+          <div class="info-stats" id="info-stats"></div>
+        </div>
+      </section>
+
+      <!-- Sleek bottom control dock: planet focus pills + time speed + toggles + gravity sandbox -->
+      <div class="hud-bottom">
+        <nav class="hud-panel hud-dock" id="planet-nav" aria-label="Quick focus planets"></nav>
+
+        <div class="hud-panel hud-controls">
+          <button type="button" class="ctrl-btn" id="btn-pause" title="Pause / Resume (Space)">
+            <span id="btn-pause-icon">&#10074;&#10074;</span>
+          </button>
+          <label class="speed-control" title="Simulation speed (0x pause to 5x fast-forward)">
+            <span class="metric-label">SPEED</span>
+            <input
+              type="range"
+              id="speed-slider"
+              min="0"
+              max="5"
+              step="0.1"
+              value="1"
+              aria-label="Simulation time speed"
+            />
+            <span class="metric-value speed-val" id="speed-value">1.0&times;</span>
+          </label>
+          <label class="speed-control" title="Camera zoom level (far to close)">
+            <span class="metric-label">ZOOM</span>
+            <input
+              type="range"
+              id="zoom-slider"
+              min="0"
+              max="100"
+              step="1"
+              value="22"
+              aria-label="Camera zoom level"
+            />
+            <span class="metric-value speed-val" id="zoom-value">22%</span>
+          </label>
+          <button type="button" class="ctrl-btn active" id="btn-orbits" title="Toggle orbit trails (O)">
+            ORBITS
+          </button>
+          <button type="button" class="ctrl-btn" id="btn-moons" title="Toggle all major &amp; minor moons (M)">
+            MOONS
+          </button>
+          <button type="button" class="ctrl-btn ctrl-btn-sandbox" id="btn-sandbox" title="Spawn rogue black hole (Gravity Sandbox)">
+            BLACK HOLE
+          </button>
+          <button type="button" class="ctrl-btn ctrl-btn-restore" id="btn-restore" hidden title="Snap planets back to Keplerian orbits">
+            RESTORE
+          </button>
+          <button type="button" class="ctrl-btn" id="btn-reset" title="Reset view (R / Esc)">
+            RESET
+          </button>
+          <button type="button" class="ctrl-btn" id="btn-music" title="Toggle music controller" aria-expanded="false" aria-controls="music-popover">
+            &#9835; MUSIC
+          </button>
+          <button type="button" class="ctrl-btn" id="btn-fullscreen" title="Toggle fullscreen (F)" aria-pressed="false">
+            &#x26F6; FULL
+          </button>
+        </div>
+      </div>
+
+      <!-- Compact pop-up music controller -->
+      <div class="hud-panel music-popover" id="music-popover" hidden aria-label="Background music controller">
+        <div class="music-row music-header">
+          <span class="music-title">&#9835; BACKGROUND MUSIC</span>
+          <span class="music-time" id="music-time">0:00 / 0:00</span>
+        </div>
+        <div class="music-row">
+          <button type="button" class="mini-btn music-play-btn" id="music-play" title="Play / Pause music">&#9654;</button>
+          <input
+            type="range"
+            id="music-seek"
+            min="0"
+            max="100"
+            step="0.1"
+            value="0"
+            aria-label="Seek music timing"
+          />
+        </div>
+        <div class="music-row music-vol-row">
+          <button type="button" class="mini-btn music-mute-btn" id="music-mute" title="Mute / Unmute">VOL</button>
+          <input
+            type="range"
+            id="music-vol"
+            min="0"
+            max="100"
+            step="1"
+            value="22"
+            aria-label="Music volume"
+          />
+          <span class="music-vol-val" id="music-vol-val">22%</span>
+        </div>
+      </div>
+
+      <!-- Day 2 mount slot (Gravity Sandbox / rogue black hole controls) -->
+      <div id="hud-day2-slot" class="hud-slot" hidden></div>
+    </div>
+
+    <!-- Photo mode letterbox & vignette overlay (toggled with H) -->
+    <div id="photo-overlay" class="photo-overlay" hidden aria-hidden="true">
+      <div class="photo-bar photo-bar-top"></div>
+      <div class="photo-vignette"></div>
+      <div class="photo-bar photo-bar-bottom"></div>
+      <div class="photo-badge">PHOTO MODE &middot; <kbd>H</kbd> Exit &middot; <kbd>P</kbd> Save PNG</div>
+    </div>
+    <div id="snapshot-flash" class="snapshot-flash" hidden aria-hidden="true"></div>
+    <button type="button" class="fs-exit-btn" id="btn-fs-exit" hidden title="Exit fullscreen (F / Esc)">
+      &#x26F6; EXIT FULL
+    </button>
+    <audio id="bg-music" src="./music.mp3" loop preload="auto"></audio>
+
+    <script>
+      if (window.location.protocol === 'file:') {
+        document.getElementById('file-protocol-warning').hidden = false;
+      }
+      window.addEventListener('error', (event) => {
+        const box = document.getElementById('runtime-error');
+        const msg = document.getElementById('runtime-error-msg');
+        if (box && msg && event.message) {
+          msg.textContent = event.message;
+          box.hidden = false;
+        }
+      });
+    </script>
+    <script type="module" src="./src/main.js?v=earth-fast-12"></script>
+  </body>
+</html>
